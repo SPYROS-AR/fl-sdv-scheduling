@@ -184,13 +184,14 @@ def plot_accuracy_vs_uplink(runs: pd.DataFrame, out_dir: Path, window: int,
                 half = np.array([ci_halfwidth(col) for col in ys.T])
                 ax.fill_between(grid, np.clip(mean - half, 0, 100), np.clip(mean + half, 0, 100),
                                 alpha=0.2, color=line.get_color(), lw=0)
-        if ylim is None:  # zoom on the informative range, past the first-round transient
+        cur_ylim = ylim
+        if cur_ylim is None:  # zoom on the informative range, past the first-round transient
             values = np.concatenate([m[len(m) // 20:] for m in all_means])
             values = values[np.isfinite(values)]
             if len(values):
-                ylim = (max(0.0, np.percentile(values, 5) - 5.0), min(100.0, values.max() + 3.0))
-        if ylim is not None:
-            ax.set_ylim(*ylim)
+                cur_ylim = (max(0.0, np.percentile(values, 5) - 5.0), min(100.0, values.max() + 3.0))
+        if cur_ylim is not None:
+            ax.set_ylim(*cur_ylim)
         ax.set_xlabel("Cumulative uplink (MiB)")
         ax.set_ylabel(f"Test accuracy, {window}-round mean (%)")
         ax.set_title(f"$\\alpha_{{Dir}}={alpha:g}$")

@@ -1,0 +1,33 @@
+\begin{table*}[t]
+\caption{Ablation Study and Stopping-Rule Comparison with Per-Vehicle Execution Telemetry (200 Rounds)}
+\label{tab:ablations}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}llcccccccc@{}}
+\toprule
+$\alpha_{\text{Dir}}$ & \textbf{Variant} & \textbf{Acc. last-10 (\%)} & \textbf{Uplink (MiB)} & \textbf{Drops} & $\sum C_{\text{comp}}$ & \textbf{Sim. (h)} & \textbf{Active Ep.} & \textbf{CONT / WAIT} & \textbf{SYNC (Gain)} \\
+\midrule
+0.1 & \textbf{Dynamic FedAvg (Ours)} & -- & -- & -- & -- & -- & -- & -- & -- \\
+0.1 & Dynamic FedAvg (\texttt{-rev}) & 72.00 & 13\,405 & 119 & 305.1 & 4.24 & 4.36 & 380 / 180 & 127 \\
+0.1 & \textbf{Dynamic FedProx (Ours)} & 72.45 & 13\,377 & 118 & 303.7 & 4.31 & 4.33 & 385 / 178 & 124 \\
+0.1 & Dynamic FedProx (\texttt{-rev}) & 72.84 & 13\,284 & 115 & 306.8 & 4.41 & 4.40 & 389 / 184 & 115 \\
+0.1 & Dynamic (No Stop) & 71.75 & 13\,442 & 118 & 379.7 & 6.02 & 5.49 & 370 / 186 & 132 \\
+0.1 & Dynamic (No Continue) & 72.38 & 12\,111 & 72 & 249.9 & 4.12 & 5.12 & 0 / 699 & 0 \\
+\midrule
+0.3 & \textbf{Dynamic FedAvg (Ours)} & 76.37 & 13\,330 & 110 & 268.8 & 3.28 & 3.81 & 387 / 181 & 122 \\
+0.3 & Dynamic FedAvg (\texttt{-rev}) & 76.66 & 13\,265 & 113 & 266.9 & 3.26 & 3.79 & 388 / 187 & 112 \\
+0.3 & \textbf{Dynamic FedProx (Ours)} & 77.09 & 13\,302 & 113 & 260.5 & 3.21 & 3.70 & 383 / 188 & 119 \\
+0.3 & Dynamic FedProx (\texttt{-rev}) & 76.66 & 13\,256 & 112 & 259.7 & 3.21 & 3.68 & 389 / 187 & 113 \\
+0.3 & Dynamic (No Stop) & 76.84 & 13\,377 & 116 & 379.0 & 4.26 & 5.49 & 374 / 189 & 124 \\
+0.3 & Dynamic (No Continue) & 76.64 & 12\,111 & 72 & 217.7 & 3.17 & 4.43 & 0 / 699 & 0 \\
+\midrule
+0.5 & \textbf{Dynamic FedAvg (Ours)} & 78.96 & 13\,330 & 113 & 216.1 & 2.56 & 3.06 & 367 / 201 & 120 \\
+0.5 & Dynamic FedAvg (\texttt{-rev}) & 78.84 & 13\,284 & 111 & 209.1 & 2.45 & 2.98 & 363 / 210 & 114 \\
+0.5 & \textbf{Dynamic FedProx (Ours)} & 78.15 & 13\,293 & 109 & 203.1 & 2.47 & 2.88 & 369 / 203 & 116 \\
+0.5 & Dynamic FedProx (\texttt{-rev}) & 78.47 & 13\,237 & 107 & 202.7 & 2.37 & 2.89 & 365 / 213 & 111 \\
+0.5 & Dynamic (No Stop) & 78.31 & 13\,302 & 115 & 378.8 & 3.59 & 5.49 & 381 / 190 & 119 \\
+0.5 & Dynamic (No Continue) & 79.10 & 12\,111 & 72 & 173.3 & 2.45 & 3.49 & 0 / 699 & 0 \\
+\bottomrule
+\end{tabular}
+\end{table*}

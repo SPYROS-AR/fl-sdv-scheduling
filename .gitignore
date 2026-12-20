@@ -23,3 +23,11 @@ plots_old_backup/
 .client_cache/
 .pytest_cache/
 results/
+runs/
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.out
+*.synctex.gz

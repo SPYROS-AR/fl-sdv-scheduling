@@ -300,7 +300,8 @@ class DynamicFLStrategy(fl.server.strategy.FedAvg):
                     accepted = 1
                     r["syncs"] += 1
                     r_gain += float(m.get("gain", 0.0))
-                    key = f"sync_{m.get('sync_reason', '')}"
+                    reason = m.get("sync_reason", "")
+                    key = "sync_gain" if reason == policy.SYNC_GAIN else f"sync_{reason}"
                     if key in r:
                         r[key] += 1
                 else:

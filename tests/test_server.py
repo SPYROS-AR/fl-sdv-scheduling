@@ -7,6 +7,7 @@ from flwr.common import Code, FitRes, GetParametersRes, Status, ndarrays_to_para
 from flwr.server.client_manager import SimpleClientManager
 from flwr.server.client_proxy import ClientProxy
 
+import policy
 from constants import KAPPA_MBIT_PER_MIB
 from server import ClientLogger, CSVLogger, DynamicFLStrategy, TraceTable
 
@@ -207,6 +208,19 @@ def test_round_and_client_logs_have_consistent_columns(in_tmp):
     assert list(clients.columns) == ClientLogger.HEADER
     assert clients["partition_id"].tolist() == list(range(N))
     assert clients["status"].value_counts().to_dict() == {"SYNC": 6, "WAIT": 3, "CONTINUE": 1}
+
+
+def test_sync_gain_exhausted_increments_sync_gain_column(in_tmp):
+    strategy = make_strategy()
+    strategy.round_n_clients[1] = 2
+    results = [
+        fit_result(0, sync_reason=policy.SYNC_LINK),
+        fit_result(1, sync_reason=policy.SYNC_GAIN),
+    ]
+    strategy.aggregate_fit(1, results, [])
+    strategy.logger.commit_round_metrics(1, 0.9, 0.5, 1.0, 1.0, 0.5)
+    row = pd.read_csv("metrics_t.csv").iloc[0]
+    assert (row.sync_link, row.sync_gain) == (1, 1)
 
 
 def test_simulated_compute_time_uses_the_slack_share(in_tmp):

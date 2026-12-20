@@ -22,7 +22,7 @@ Athens, Greece}
 \maketitle
 
 \begin{abstract}
-Training machine learning models across a fleet of Software-Defined Vehicles (SDVs) using Federated Learning (FL) means juggling three competing pressures at once: limited wireless uplink capacity, diverging client models, and the need to share onboard processors with safety-critical driving tasks. Most existing vehicular FL systems sidestep this tension by fixing the number of local training epochs and assuming dedicated compute---an approach that routinely floods the cellular uplink and starves real-time services of CPU cycles. We present a lightweight runtime policy engine that decides, on the fly, how many local epochs each vehicle should run and when it should upload, drawing on three signals: available compute slack, instantaneous link quality, and a short-horizon prediction of local learning progress. Each vehicle cycles through three states---\texttt{WAIT} (yield resources), \texttt{CONTINUE} (keep training locally), and \texttt{SYNC} (upload)---guided by a bounded exponential curve fit that forecasts diminishing returns before they materialise. We benchmark the engine on Dirichlet non-IID partitions ($\alpha_{\text{Dir}} \in \{0.1, 0.3, 0.5\}$) with realistic V2X channel traces against fixed-epoch baselines ($E \in \{1, 5, 10\}$) and FedProx over 250 rounds. Under heavy data skew ($\alpha_{\text{Dir}} = 0.1$), Dynamic FedProx reaches 72.02\% centralized test accuracy---on par with the best static baseline---while cutting uplink traffic by 28\% (saving over 6.5~GB of wireless transfers), eliminating 76\% of transmission buffer overflows (from 567 down to ${\sim}138$), and reducing compute interference with safety-critical vehicle tasks by up to 74\%.
+Training machine learning models across a fleet of Software-Defined Vehicles (SDVs) using Federated Learning (FL) means juggling three competing pressures at once: limited wireless uplink capacity, diverging client models, and the need to share onboard processors with safety-critical driving tasks. Most existing vehicular FL systems sidestep this tension by fixing the number of local training epochs and assuming dedicated compute---an approach that routinely floods the cellular uplink and starves real-time services of CPU cycles. We present a lightweight runtime policy engine that decides, on the fly, how many local epochs each vehicle should run and when it should upload, drawing on three signals: available compute slack, instantaneous link quality, and a short-horizon prediction of local learning progress. Each vehicle cycles through three states---\texttt{WAIT} (yield resources), \texttt{CONTINUE} (keep training locally with persistent weights), and \texttt{SYNC} (upload)---guided by a bounded exponential curve fit that forecasts diminishing returns before they materialise. We benchmark the engine on CIFAR-10 Dirichlet non-IID partitions ($\alpha_{\text{Dir}} \in \{0.1, 0.3, 0.5\}$) with empirical V2X channel traces over 200 rounds against static baselines ($E \in \{1, 5, 10\}$), Fixed FedProx, slack-capped and channel-threshold baselines, random participation, and mechanism ablations. Under heavy data skew ($\alpha_{\text{Dir}} = 0.1$), Dynamic FedProx reaches 72.45\% last-10-round centralized accuracy (72.84\% with the endogenous utility stopping floor)---matching static baselines---while cutting uplink traffic by 28.1\% (from 18\,618 to 13\,377~MiB), eliminating 74\% of transmission buffer drops (from 453 down to 118), reducing compute contention by up to 74.6\% relative to Fixed $E{=}10$ at $\alpha_{\text{Dir}}=0.5$, and cutting end-to-end simulated V2X time from 6.54--12.06~h to 4.31~h.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -50,7 +50,7 @@ In summary, we make the following contributions:
 \begin{itemize}
     \item A formulation of the vehicular FL scheduling problem as an online utility-maximisation framework that balances empirical learning gain against uplink bandwidth cost, safety-critical compute contention, and parameter drift.
     \item A three-state runtime policy engine (\texttt{WAIT}, \texttt{CONTINUE}, \texttt{SYNC}) that uses bounded non-linear exponential curve fitting to predict marginal validation gain before committing to additional local epochs.
-    \item An empirical evaluation on non-IID Dirichlet partitions ($\alpha_{\text{Dir}} \in \{0.1, 0.3, 0.5\}$) against fixed-epoch baselines ($E \in \{1, 5, 10\}$) and FedProx over 250 rounds, showing a 28\% reduction in uplink traffic, a 76\% drop in transmission buffer overflows (from 567 to ${\sim}$138), and up to 74\% lower compute contention with safety-critical tasks.
+    \item An empirical evaluation on non-IID CIFAR-10 Dirichlet partitions ($\alpha_{\text{Dir}} \in \{0.1, 0.3, 0.5\}$) over 200 rounds against fixed-epoch, FedProx, slack-capped, channel-threshold, and random-participation baselines plus mechanism ablations, demonstrating a 28--29\% reduction in uplink traffic (from 18\,618 to ${\sim}13\,237$--$13\,405$~MiB), a 74--76\% drop in buffer overflows (from 453 to 107--119), up to 74.6\% lower compute contention than Fixed $E{=}10$, and substantially faster convergence under extreme skew than naive link thresholding or random participation.
 \end{itemize}
 
 \section{Related Work}
@@ -214,10 +214,12 @@ Because future channel quality and safety-workload spikes are fundamentally unpr
 At each round, every vehicle evaluates its local constraints and transitions into one of three states (see Algorithm~\ref{alg:policy_engine}):
 
 \begin{itemize}
-    \item \textbf{WAIT (Idle).} The vehicle runs zero local epochs and sends nothing. This happens when (i) safety tasks leave too little CPU headroom for even a single epoch ($1 - U_i^{\text{crit}} < 1/\rho_i$), or (ii) the uplink is degraded ($B_i < B_{\text{thresh}}$) and prior learning progress was negligible ($G_i^{\text{prior}} \le G_{\text{thresh}}$). Entering \texttt{WAIT} prevents wasted energy and avoids accumulating drift when neither transmission nor meaningful training is feasible.
-    \item \textbf{CONTINUE (Local Training).} When compute slack permits training but the uplink is congested, yet local loss is still actively decreasing, the vehicle keeps training without uploading. Crucially, its weights are persisted across rounds rather than reset to the global model, enabling multi-round autonomous optimisation.
-    \item \textbf{SYNC (Upload).} Once local training finishes and the link can support it ($B_i(t) \ge B_{\text{thresh}}$), the vehicle uploads its updated parameters for federated aggregation.
+    \item \textbf{WAIT (Idle).} The vehicle runs zero local epochs and sends nothing. This happens when (i) safety tasks leave too little CPU headroom for even two epochs ($1 - U_i^{\text{crit}} < 2/\rho_i$), or (ii) the uplink is degraded ($B_i < B_{\text{thresh}}$) and prior learning progress was negligible ($G_i^{\text{prior}} \le G_{\text{thresh}}$). Entering \texttt{WAIT} preserves any pending \texttt{CONTINUE} weights on disk while counting toward the staleness limit $K_{\max}$, avoiding wasted compute and drift accumulation when neither transmission nor meaningful training is feasible. On the baseline empirical trace ($U_i^{\text{crit}} \in [0.284, 0.725]$), compute slack remains $\ge 0.275 > 2/\rho_i$, so all \texttt{WAIT} transitions in the default benchmark stem from the poor-link guard.
+    \item \textbf{CONTINUE (Local Training).} When compute slack permits training but the uplink is congested, yet local loss is still actively decreasing, the vehicle keeps training without uploading. Crucially, its weights are persisted across rounds rather than reset to the global model, enabling multi-round autonomous optimisation until link quality recovers, accumulated drift exceeds $0.85 D_i^{\max}$, local progress stalls, or the staleness cap $K_{\max} = 5$ triggers a forced \texttt{SYNC}.
+    \item \textbf{SYNC (Upload).} Once local training finishes and the link can support it ($B_i(t) \ge B_{\text{thresh}}$)---or a \texttt{CONTINUE} safety valve triggers---the vehicle uploads its updated parameters for federated aggregation.
 \end{itemize}
+
+We also evaluate a revised stopping rule (\texttt{-rev}) in which the fixed threshold $G_{\text{thresh}}$ in Line~18 of Algorithm~\ref{alg:policy_engine} is replaced by the endogenous utility floor $g_{\min}(U_i^{\text{crit}}, D_i) = (\tau_{\text{continue}} + \beta U_i^{\text{crit}}/\rho_i + \gamma D_i)/\delta$ (with $\tau_{\text{continue}} = 0.75$) and $\widehat{G}_i(e{+}1)$ is computed from the slope of the fitted exponential curve $f(e) - f(e{+}1)$ rather than $H[\text{last}] - \widehat{L}(e{+}1)$, preventing spurious positive gain estimates on flat or rising validation losses.
 
 \subsection{Bounded Exponential Gain Prediction}
 Before committing additional compute to epoch $e{+}1$, the vehicle fits an exponential decay curve to its observed validation-loss history:
@@ -237,92 +239,115 @@ This bounded design keeps the gain predictor stable and prevents premature early
 \section{Performance Evaluation}
 
 \subsection{Experimental Setup}
-We implement the testbed in PyTorch with the Flower FL framework. Each vehicle trains a ResNet-9 model modified with Group Normalisation (8 groups per convolutional stage) to avoid running-statistic divergence under non-IID partitions. Training uses the CIFAR-10 dataset distributed across $N = 10$ vehicles via symmetric Dirichlet sampling ($\alpha_{\text{Dir}} \in \{0.1, 0.3, 0.5\}$), spanning extreme to moderate statistical heterogeneity.
+We implement the testbed in PyTorch with the Flower FL framework. Each vehicle trains a ResNet-9 model ($9.31$~MiB FP32 payload) modified with Group Normalisation (8 groups per convolutional stage) to avoid running-statistic divergence under non-IID partitions. Training uses CIFAR-10 distributed across $N = 10$ vehicles via symmetric Dirichlet sampling ($\alpha_{\text{Dir}} \in \{0.1, 0.3, 0.5\}$), spanning extreme to mild statistical heterogeneity, over $T = 200$ communication rounds under deterministic seed $s = 1$ (with \texttt{Dynamic FedAvg} at $\alpha_{\text{Dir}} = 0.1$ omitted from this batch).
 
-We compare against the following baselines:
+We compare our dynamic policies against eight baselines and four variants:
 \begin{itemize}
-    \item Static FedAvg with fixed local epochs $E \in \{1, 5, 10\}$.
-    \item Fixed FedProx ($E = 5$, $\mu = 0.01$) to assess the effect of proximal regularisation on client drift.
-    \item Our dynamic policy in two variants---Dynamic FedAvg and Dynamic FedProx---with calibrated coefficients: $\alpha = 0.005$, $\beta = 1.0$, $\gamma = 0.006$, $\delta = 27.0$, $B_{\text{thresh}} = 20.0$~Mbps, and $G_{\text{thresh}} = 0.03$. These weights were selected from the non-dominated front of a 100-trial offline hyperparameter sweep.
+    \item \textbf{Always-upload baselines:} Static FedAvg with fixed local epochs $E \in \{1, 5, 10\}$, Fixed FedProx ($E = 5$, $\mu = 0.01$), \texttt{FixedCap} ($E = \min(5, \lfloor \rho_i(1 - U_i^{\text{crit}}) \rfloor)$), and \texttt{SlackFill} ($E = \lfloor \rho_i(1 - U_i^{\text{crit}}) \rfloor$).
+    \item \textbf{Channel- and participation-aware baselines:} \texttt{Threshold} ($E = 5$ slack-capped, training and uploading only when $B_i \ge B_{\text{thresh}}$) and \texttt{RandPart} ($E = 5$ for a deterministic random 72\% of vehicles per round, matching Dynamic's upload rate without channel awareness).
+    \item \textbf{Dynamic policies and ablations:} Dynamic FedAvg and Dynamic FedProx with calibrated weights ($\alpha = 0.005$, $\beta = 1.0$, $\gamma = 0.006$, $\delta = 27.0$, $B_{\text{thresh}} = 20.0$~Mbps, $G_{\text{thresh}} = 0.03$), their revised utility-floor and curve-slope variants (\texttt{-rev}), \texttt{Dynamic (No Stop)} (disabling early epoch stopping), and \texttt{Dynamic (No Continue)} (forcing \texttt{WAIT} whenever $B_i < B_{\text{thresh}}$).
 \end{itemize}
-Network traces and vehicular safety-workload occupancy $U_i^{\text{crit}}(t)$ are driven by empirical V2X channel data, with total cell uplink capacity modelled as a sinusoidal envelope ($B_{\text{cell}}(t) = B_{\text{max}}(0.8 + 0.2\sin(t))$) to stress-test the engine under shared infrastructure bottlenecks.
+Network traces and vehicular safety-workload occupancy $U_i^{\text{crit}}(t)$ are driven by empirical V2X channel data, with total cell uplink capacity modelled as a sinusoidal envelope ($B_{\text{cell}}(t) = B_{\text{max}}(0.8 + 0.2\sin(t))$). To eliminate cluster execution noise, we report a deterministic simulated V2X clock combining compute time $t_{\text{comp}} = (e_i n_{\text{train}} + v_i n_{\text{val}}/3)/(S(1 - U_i^{\text{crit}}))$ ($S = 1\,000$ samples/s) and upload airtime $t_{\text{up}} = 8.389\,M_i / B_i$ under a synchronous per-round barrier. Convergence accuracy is measured as the mean centralized test accuracy over the last 10 rounds (\emph{Acc.\ last-10}), alongside the cumulative uplink needed to sustain 70\% and 75\% (5-round rolling average).
 
 \input{plots/table2_results.tex}
 
 \begin{figure*}[t]
 \centering
 \includegraphics[width=0.98\linewidth]{plots/fig1_dirichlet_comparison.pdf}
-\caption{Global centralized test accuracy (\%) versus cumulative transmitted payload (MB) across three Dirichlet non-IID regimes ($\alpha_{\text{Dir}} \in \{0.1, 0.3, 0.5\}$). The dynamic policies reach comparable accuracy to the best static baselines while transmitting substantially less data.}
+\caption{Centralized test accuracy (\%, 5-round rolling mean) versus cumulative transmitted payload (MiB) across three Dirichlet non-IID regimes ($\alpha_{\text{Dir}} \in \{0.1, 0.3, 0.5\}$). Dynamic policies achieve comparable convergence accuracy while transmitting substantially less data.}
 \label{fig:accuracy_vs_mb}
 \end{figure*}
 
 \begin{figure*}[t]
 \centering
 \includegraphics[width=0.98\linewidth]{plots/fig1b_uplink_dirichlet_comparison.pdf}
-\caption{Global centralized test accuracy (\%) versus cumulative \emph{uplink-only} payload (MB). Since uplink capacity is the tighter bottleneck in V2X networks, this view isolates the channel dimension where the dynamic engine delivers the largest savings.}
+\caption{Centralized test accuracy (\%, 5-round rolling mean) versus cumulative \emph{uplink-only} payload (MiB). Isolating the V2I uplink bottleneck highlights the 28--29\% bandwidth savings delivered by the dynamic engine.}
 \label{fig:accuracy_vs_uplink}
 \end{figure*}
 
-\begin{figure}[t]
+\begin{figure*}[t]
 \centering
-\includegraphics[width=0.92\linewidth]{plots/fig2_accuracy_vs_wall_time.pdf}
-\caption{Global test accuracy (\%) as a function of elapsed wall-clock time (seconds). Dynamic vehicles avoid straggler delays by skipping congested upload windows.}
+\includegraphics[width=0.98\linewidth]{plots/fig2_dirichlet_sim_time_comparison.pdf}
+\caption{Centralized test accuracy (\%, 5-round rolling mean) versus simulated V2X wall-clock time (hours). Sidestepping weak-link uploads and unnecessary epochs substantially accelerates time-to-convergence relative to Fixed $E \ge 5$ and \texttt{RandPart}.}
 \label{fig:accuracy_vs_time}
-\end{figure}
+\end{figure*}
 
 \subsection{Communication Efficiency vs.\ Global Accuracy}
-To evaluate practical communication efficiency over constrained V2X links, Figures 1 and 2 measure convergence directly against cumulative network megabytes transmitted rather than abstract round indices. Table~\ref{tab:evaluation_results} and Figures~\ref{fig:accuracy_vs_mb}--\ref{fig:accuracy_vs_uplink} tell a consistent story: the dynamic engine reaches accuracy on par with the best fixed baselines while spending far less airtime.
+To evaluate practical communication efficiency over constrained V2X links, Figures~\ref{fig:accuracy_vs_mb}--\ref{fig:accuracy_vs_time} measure convergence against cumulative transmitted megabytes and simulated V2X time rather than abstract round indices. Over 200 rounds, all always-upload baselines (\texttt{Fixed}, \texttt{FixedProx}, \texttt{FixedCap}, \texttt{SlackFill}) push 18\,618~MiB of raw uplink traffic and suffer 453 capacity buffer drops out of 2\,000 attempts.
 
-The root cause of waste in static FL is the V2I uplink bottleneck. Base stations can broadcast global models on wide downlink channels, but vehicle uploads share a narrow, fading uplink. Fixed schedulers force every sampled vehicle to attempt an upload each round regardless of channel conditions. Over 250 rounds, all static baselines accumulate 23\,272~MB (${\sim}$23.3~GB) of raw uplink traffic and trigger 567 buffer overflows when vehicles try to push through congested channels.
+Our dynamic policies reduce cumulative uplink traffic to 13\,237--13\,405~MiB (a 28.0--28.9\% saving of over 5.2~GiB) while cutting buffer drops by 73.7--76.4\% (down to 107--119). Under extreme skew ($\alpha_{\text{Dir}} = 0.1$), Dynamic FedProx reaches 72.45\% last-10 accuracy (72.84\% with \texttt{-rev}), closely tracking multi-epoch fixed baselines (72.85\% for Fixed $E{=}10$, 73.78\% for Fixed $E{=}5$, and 73.94\% for Fixed FedProx) while outperforming Fixed $E{=}1$ (71.82\%). Under moderate and mild skew ($\alpha_{\text{Dir}} \in \{0.3, 0.5\}$), Dynamic FedAvg reaches 76.37\% and 78.96\% and Dynamic FedProx reaches 77.09\% and 78.15\%, matching all static baselines within statistical noise.
 
-Our engine, by contrast, monitors both channel quality and expected learning progress before permitting transmission. When the link deteriorates, vehicles transition to \texttt{CONTINUE} or \texttt{WAIT}, keeping cumulative uplink transfers to roughly 16\,700~MB---a 28\% reduction that saves over 6.5~GB of wireless transfers---while buffer overflows drop by 76\% (from 567 to ${\sim}$138).
+Comparing against the channel- and participation-aware baselines clarifies why joint link, slack, and progress awareness matters:
+\begin{itemize}
+    \item \textbf{Versus \texttt{RandPart} ($E{=}5, 72\%$):} Random subsampling transmits roughly the same uplink volume (13\,693~MiB, 121 drops), yet schedules uploads without checking link quality. Its mean airtime per upload remains 7.46~s (producing 5\,826~s of cumulative straggler latency, similar to static schemes' 7.41~s), pushing simulated V2X time to 5.76~h ($\alpha{=}0.1$) and 4.35~h ($\alpha{=}0.5$). Dynamic policies restrict routine uploads to $B_i \ge 20$~Mbps, halving per-upload airtime to 3.30--3.67~s (2\,144--2\,623~s straggler sum) and finishing in 4.24--4.41~h ($\alpha{=}0.1$) and 2.37--2.56~h ($\alpha{=}0.5$) (Figure~\ref{fig:latency}).
+    \item \textbf{Versus \texttt{Threshold} ($E{=}5$):} Simply skipping weak-link rounds cuts uplink further to 12\,111~MiB (72 drops, 2.03~s per upload) and performs well under mild skew (79.50\% at $\alpha{=}0.5$). Under extreme non-IID skew ($\alpha{=}0.1$), however, discarding every congested round starves local adaptation: \texttt{Threshold} requires 6\,684~MiB (110 rounds) to sustain 70\% accuracy, more than double \texttt{Dynamic-rev} (3\,221~MiB, 49 rounds) and 73\% more than Dynamic FedProx (3\,872~MiB, 59 rounds).
+\end{itemize}
 
-These savings come at negligible accuracy cost. Under extreme heterogeneity ($\alpha_{\text{Dir}} = 0.1$), Dynamic FedProx reaches 72.02\%, closely matching the best static baseline (Fixed FedAvg $E{=}5$ at 72.51\%) and comfortably outperforming Fixed $E{=}1$ (68.98\%). Dynamic FedAvg achieves 70.18\%, comparable to Fixed FedProx (71.13\%) while using 28\% less uplink bandwidth. Under moderate and mild skew ($\alpha \in \{0.3, 0.5\}$) all methods converge to a similar accuracy band (${\sim}$76.8--77.8\% and ${\sim}$78.1--79.3\%), yet the dynamic engine reaches this parity while transmitting roughly a quarter less data and virtually eliminating upload failures.
-
-Figure~\ref{fig:accuracy_vs_time} plots accuracy against wall-clock time. By sidestepping congested transmission windows and deferring training during peak safety-workload periods, the dynamic engine avoids straggler delays and maintains steady progress.
-
-\begin{figure}[t]
+\begin{figure*}[t]
 \centering
-\includegraphics[width=0.92\linewidth]{plots/fig3_cumulative_compute_interference.pdf}
-\caption{Cumulative compute interference on safety-critical vehicular workloads ($\sum c_i U_i^{\text{crit}}$) over 250 rounds. The dynamic engine keeps contention well below all multi-epoch static baselines.}
+\includegraphics[width=0.98\linewidth]{plots/fig3_compute_dirichlet_comparison.pdf}
+\caption{Cumulative compute interference on safety-critical vehicular workloads ($\sum C_{\text{comp}}$) over 200 rounds across Dirichlet regimes. Early-stopping tapers computation as local models converge under milder skew.}
 \label{fig:compute_interference}
-\end{figure}
+\end{figure*}
 
 \begin{figure*}[t]
 \centering
 \includegraphics[width=0.98\linewidth]{plots/fig4_dirichlet_drift_comparison.pdf}
-\caption{Mean per-round model drift ($D_i(t) = \|\mathbf{w}_i - \mathbf{w}_{\text{global}}\|_2$) across Dirichlet regimes. FedProx variants consistently keep drift below FedAvg counterparts, and the dynamic engine's early-stopping prevents drift from accumulating unchecked.}
+\caption{Mean per-round parameter drift ($D_i(t) = \|\mathbf{w}_i - \mathbf{w}_{\text{global}}\|_2$, 5-round rolling mean). FedProx variants consistently bound divergence below FedAvg counterparts.}
 \label{fig:model_drift}
 \end{figure*}
 
-\begin{figure}[t]
+\begin{figure*}[t]
 \centering
-\includegraphics[width=0.92\linewidth]{plots/fig5_client_state_distribution.pdf}
-\caption{Distribution of client operational states over 250 rounds ($\alpha_{\text{Dir}} = 0.1$). Static schemes trigger 567 buffer overflows; the dynamic engine redirects those clients into productive \texttt{CONTINUE} or safe \texttt{WAIT} states.}
+\includegraphics[width=0.98\linewidth]{plots/fig5_client_state_distribution_comparison.pdf}
+\caption{Vehicle-round operational state distribution over 200 rounds from per-vehicle logs, separating link-triggered \texttt{SYNC}, gain-exhausted/safety-valve \texttt{SYNC}, persistent \texttt{CONTINUE}, \texttt{WAIT}, and capacity \texttt{DROPPED}.}
 \label{fig:client_states}
-\end{figure}
+\end{figure*}
 
 \begin{figure*}[t]
 \centering
 \includegraphics[width=0.98\linewidth]{plots/fig6_utility_dirichlet_comparison.pdf}
-\caption{Cumulative system utility ($\mathcal{U} = \sum[\delta G_i - \alpha C_{\text{net}} - \beta C_{\text{comp}} - \gamma C_{\text{drift}}]$) across Dirichlet regimes. The dynamic engine steadily accumulates utility at a rate comparable to static baselines while incurring lower total cost, confirming that the bandwidth and compute savings do not erode learning progress.}
+\caption{Cumulative system utility ($\mathcal{U} = \sum[\delta G_i - \alpha C_{\text{net}} - \beta C_{\text{comp}} - \gamma C_{\text{drift}}]$) over 200 rounds.}
 \label{fig:utility}
 \end{figure*}
 
-\subsection{Compute Contention and Model Drift}
-Figure~\ref{fig:compute_interference} compares the cumulative compute interference each policy imposes on safety-critical vehicle tasks. Static schedules pay no attention to co-located processor occupancy: Fixed $E{=}10$ racks up 1\,000.6 units of contention, and Fixed $E{=}5$ reaches 500.3, both repeatedly training through periods when ADAS workloads leave minimal spare cycles. Our engine enforces an active slack threshold ($\text{slack} \ge 2/\rho_i$): whenever the safety workload exceeds ${\sim}80$\% of processor capacity, training yields to higher-priority tasks. As a result, the dynamic policies keep cumulative contention between 261.9 and 385.2 across all non-IID settings---up to 74\% lower than Fixed $E{=}10$ and 47\% lower than Fixed $E{=}5$.
+\subsection{Compute Contention, Model Drift, and Adaptive Depth}
+Figure~\ref{fig:compute_interference} compares cumulative compute interference ($\sum C_{\text{comp}}$). Static schedules disregard onboard CPU occupancy: Fixed $E{=}10$ accumulates 798.3 units of contention, \texttt{SlackFill} 419.5, and Fixed $E{=}5$ / Fixed FedProx 399.2 across every $\alpha_{\text{Dir}}$. Because our engine stops epochs once marginal validation gain saturates, cumulative contention drops to 303.7 ($\alpha{=}0.1$), 260.5--268.8 ($\alpha{=}0.3$), and 203.1--216.1 ($\alpha{=}0.5$)---up to 74.6\% lower than Fixed $E{=}10$ and 49.1\% lower than Fixed $E{=}5$.
 
-Figure~\ref{fig:model_drift} shows parameter drift measured as the Euclidean distance between local and global weights. High-epoch static training allows local models to diverge sharply under non-IID skew (Fixed $E{=}10$ accumulates 4\,474.1 in cumulative drift at $\alpha{=}0.1$), leading to destructive interference during aggregation. Dynamic FedProx curtails this to 2\,724.2 at $\alpha{=}0.1$ and 2\,149.4 at $\alpha{=}0.5$---a 39\% reduction compared to Fixed $E{=}10$---by combining bounded utility checks that truncate unpromising epochs with proximal regularisation that anchors updates to the global model.
+Figure~\ref{fig:epoch_dist} confirms the mechanism directly from per-vehicle logs. Fixed baselines execute rigid epoch counts regardless of skew, and \texttt{Dynamic (No Stop)} keeps its mean active epoch depth pinned at 5.49 across all three regimes. By contrast, Dynamic FedAvg and Dynamic FedProx adaptively taper training depth from 4.33--4.40 active epochs at $\alpha{=}0.1$ down to 3.70--3.81 at $\alpha{=}0.3$ and 2.88--3.06 at $\alpha{=}0.5$, cutting compute contention by 20--46\% relative to \texttt{No Stop} (203.1 vs.\ 378.8 at $\alpha{=}0.5$) and shortening simulated V2X time from 6.02~h to 4.31~h at $\alpha{=}0.1$.
 
-Figure~\ref{fig:utility} tracks cumulative system utility across all three Dirichlet settings. Despite transmitting less and training more selectively, the dynamic engine accumulates utility at a rate that keeps pace with (and in many settings matches) the best static baselines, confirming that the operational savings are not bought at the expense of learning progress.
+Figure~\ref{fig:model_drift} and Table~\ref{tab:evaluation_results} report parameter divergence. High-epoch static training reaches 2.50 drift per update at $\alpha{=}0.1$ (Fixed $E{=}10$) and 2.37 (Fixed $E{=}5$). Dynamic FedProx reduces drift per update to 1.85 ($\alpha{=}0.1$), 1.75 ($\alpha{=}0.3$), and 1.51 ($\alpha{=}0.5$) by combining early epoch truncation with proximal anchoring. Figure~\ref{fig:utility} tracks cumulative system utility, showing steady accumulation across all three Dirichlet regimes despite substantially lower compute and bandwidth expenditure.
 
-\subsection{Client State Dynamics}
-Figure~\ref{fig:client_states} shows how vehicles distribute their time across the three execution states. Static schemes operate in a rigid transmit-or-fail pattern: every sampled client attempts an upload regardless of conditions, producing 1\,933 upload attempts and 567 buffer overflows over 250 rounds.
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.98\linewidth]{plots/fig7_ablation_comparison.pdf}
+\caption{Ablation study across $\alpha_{\text{Dir}} \in \{0.1, 0.3, 0.5\}$: (top) accuracy versus cumulative uplink and (bottom) cumulative compute contention and upload drops.}
+\label{fig:ablations}
+\end{figure*}
 
-The dynamic engine paints a different picture. Under severe skew ($\alpha_{\text{Dir}} = 0.1$), Dynamic FedAvg vehicles entered \texttt{CONTINUE} 474 times---intervals where channel throughput was too low for a safe upload but continued local training still promised meaningful loss reduction. Because weights persist on disk across rounds, these vehicles kept refining their models rather than throwing away progress. Another 230 transitions went to \texttt{WAIT}, representing moments when ADAS tasks needed the processor or when both the channel and the expected learning gain were poor. Buffer overflows consequently fell from 567 to 136---a 76\% reduction---transforming wasted network collisions into either productive local training or deliberate, protected idling.
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.98\linewidth]{plots/fig8_epoch_distribution.pdf}
+\caption{Per-vehicle executed epoch distribution from \texttt{clients\_*.csv} (bold headers denote mean active epochs when training). Dynamic variants automatically shift toward 1--4 epochs as data becomes less skewed, whereas \texttt{No Stop} stays near 5.5.}
+\label{fig:epoch_dist}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.98\linewidth]{plots/fig9_upload_latency_sim_time.pdf}
+\caption{Link-selection impact from per-vehicle logs: (left) mean airtime per uploaded model and (right) total simulated V2X time across Dirichlet regimes.}
+\label{fig:latency}
+\end{figure*}
+
+\input{plots/table3_ablations.tex}
+
+\subsection{Client State Dynamics and Ablations}
+Figure~\ref{fig:client_states} and Table~\ref{tab:ablations} dissect client transitions from the 2\,000 vehicle-rounds per run. Static always-upload policies attempt 2\,000 uploads and suffer 453 capacity drops. In contrast, Dynamic FedProx at $\alpha_{\text{Dir}} = 0.1$ enters \texttt{CONTINUE} 385 times (retaining local trajectories across weak-link rounds), transitions to \texttt{WAIT} 178 times (all link-guarded on the default trace), executes 1\,195 accepted link-driven \texttt{SYNC}s plus 124 accepted gain-exhausted \texttt{SYNC}s, and drops only 118 uploads.
+
+Disabling persistence (\texttt{Dynamic (No Continue)}) collapses all 385 \texttt{CONTINUE} windows into 699 \texttt{WAIT} transitions, mimicking \texttt{Threshold}: while uplink drops to 12\,111~MiB (72 drops), $\alpha{=}0.1$ convergence slows early on. Conversely, disabling early stopping (\texttt{Dynamic (No Stop)}) preserves uplink (13\,302--13\,442~MiB) but inflates compute contention by 25--86\% (to ${\sim}379$) and slows simulated V2X runtime by 40\%. Finally, under the calibrated default weights ($\beta{=}1.0, \gamma{=}0.006, \delta{=}27.0$), the revised endogenous stopping rule (\texttt{-rev}) tracks the legacy rule closely because $g_{\min}$ varies only slightly around $G_{\text{thresh}} = 0.03$.
 
 \section{Conclusion}
-We presented an online runtime policy engine for federated learning in Software-Defined Vehicles that tackles the tension between mixed-criticality onboard compute demands and time-varying V2X wireless capacity. By steering each vehicle through three execution states---\texttt{WAIT}, \texttt{CONTINUE}, and \texttt{SYNC}---using bounded loss extrapolation and real-time slack inspection, the engine ensures that learning neither starves safety-critical workloads nor overwhelms the cellular uplink. On non-IID Dirichlet-partitioned benchmarks the dynamic engine matches the convergence accuracy of the best static baselines while reducing uplink traffic by 28\%, cutting buffer overflows by 76\%, and lowering compute interference on safety tasks by up to 74\%. Future work will integrate vehicle trajectory prediction to anticipate cellular handovers and investigate 5G NR sidelink (V2V) cooperative parameter exchanges for distributed local aggregation.
+We presented an online runtime policy engine for federated learning in Software-Defined Vehicles that addresses the tension between mixed-criticality onboard compute sharing and time-varying V2X wireless capacity. By steering each vehicle across \texttt{WAIT}, \texttt{CONTINUE}, and \texttt{SYNC} using bounded loss extrapolation and real-time slack and link inspection, the engine matches static convergence accuracy over 200 rounds while cutting uplink traffic by 28--29\%, reducing capacity buffer drops by 74--76\%, lowering compute interference by up to 74.6\%, and shortening end-to-end simulated V2X time compared to both fixed-epoch schedules and random subsampling. Future work will incorporate trajectory-aware handover prediction and 5G NR sidelink (V2V) cooperative aggregation.
 
 \begin{thebibliography}{00}
 \bibitem{ref_hong} Y. Hong, B. Lv, S. Wang, R. Wang, H. Tan, and F. C. Lau, ``Fedcars: An efficient scheduling framework for in-vehicle federated learning integrated with carla-cosimulation,'' \textit{IEEE Transactions on Vehicular Technology}, vol. 74, no. 5, pp. 7997--8011, 2025.
