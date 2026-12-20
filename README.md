@@ -71,7 +71,7 @@ We recommend Python 3.10+ with a virtual environment or Conda:
 python -m venv .venv
 source .venv/bin/activate
 
-pip install torch torchvision "flwr[simulation]" flwr-datasets datasets scipy pandas numpy matplotlib plotly
+pip install -r requirements.txt
 ```
 
 ### 2. Initialize the V2X Network & Workload Trace
@@ -161,8 +161,6 @@ All high-resolution PDF figures are saved to the `plots/` directory:
 * `fig4_dirichlet_drift_comparison.pdf` — Mean $L_2$ Parameter Drift vs. Round
 * `fig5_client_state_distribution.pdf` — Stacked Distribution of Client States (`SYNC`, `CONTINUE`, `WAIT`, `DROPPED`)
 * `fig6_utility_dirichlet_comparison.pdf` — Cumulative Fleet Utility vs. Round
-
----s
 
 ## License & Acknowledgments
 
