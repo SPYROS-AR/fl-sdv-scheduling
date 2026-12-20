@@ -23,7 +23,6 @@ plots_old_backup/
 .client_cache/
 .pytest_cache/
 results/
-runs/
 *.aux
 *.bbl
 *.blg
